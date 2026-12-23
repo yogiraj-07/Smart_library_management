@@ -1,436 +1,715 @@
-import mysql.connector as mysql_connector
+import os
 import tkinter as tk
 from tkinter import ttk, messagebox
-from datetime import date
-import importlib
+import mysql.connector
+from mysql.connector import Error
 
-try:
-    mysql = importlib.import_module("mysql.connector")
-    Error = getattr(mysql, "Error", Exception)
-except ImportError:
-    mysql = None
-    Error = Exception
-
-# EDIT THESE SETTINGS TO MATCH YOUR MYSQL SERVER
 DB_CONFIG = {
-    "host": "localhost",
-    "user": "root",
-    "password": "9892885747",
-    "database": "library_db",
-    "port": 3306,
+    "host": os.getenv("LIBRARY_DB_HOST", "localhost"),
+    "user": os.getenv("LIBRARY_DB_USER", "root"),
+    "password": os.getenv("LIBRARY_DB_PASSWORD"),
+    "database": os.getenv("LIBRARY_DB_NAME", "library_db"),
+    "port": int(os.getenv("LIBRARY_DB_PORT", "3306"))
 }
 
-FINE_PER_DAY = 10.00
+POWER_BI_FILE = r"C:\Users\teamx\OneDrive\Documents\Library_Analytics.pbix"
 
 
-class LibraryApp:
+class LibraryAnalyticsApp:
+
     def __init__(self, root):
         self.root = root
-        self.root.title("Library Management System")
-        self.root.geometry("1120x700")
-        self.root.minsize(950, 600)
-        self.conn = None
-        self.connect_db()
+        self.root.title("Library Data Analytics System")
+        self.root.geometry("1350x850")
+        self.root.minsize(1100, 700)
 
-        self.style = ttk.Style()
-        try:
-            self.style.theme_use("clam")
-        except tk.TclError:
-            pass
+        self.colors = {
+            "bg": "#F3F6FC",
+            "sidebar": "#172554",
+            "primary": "#2563EB",
+            "card": "#FFFFFF",
+            "text": "#172033",
+            "muted": "#64748B",
+            "green": "#16A34A",
+            "orange": "#EA580C"
+        }
 
-        self.build_ui()
+        self.root.configure(bg=self.colors["bg"])
+
+        self.setup_style()
+        self.create_layout()
         self.refresh_all()
 
-        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.root.after(1200, self.open_power_bi)
 
-    def connect_db(self):
-        try:
-            self.conn = mysql_connector.connect(**DB_CONFIG)
-        except Error as exc:
-            messagebox.showerror(
-                "Database connection failed",
-                "Could not connect to MySQL.\n\n"
-                "Check DB_CONFIG in library_app.py (host, username, password, database, port).\n\n"
-                f"MySQL says: {exc}"
+    def connect(self):
+        if not DB_CONFIG["password"]:
+            raise Exception(
+                "Database password not configured. Set LIBRARY_DB_PASSWORD in PowerShell."
             )
-            self.root.after(100, self.root.destroy)
 
-    def cursor(self):
-        if not self.conn or not self.conn.is_connected():
-            self.conn = mysql_connector.connect(**DB_CONFIG)
-        return self.conn.cursor()
+        return mysql.connector.connect(**DB_CONFIG)
 
-    def build_ui(self):
-        header = ttk.Frame(self.root, padding=14)
+    def query(self, sql, params=None):
+        connection = self.connect()
+        cursor = connection.cursor()
+
+        try:
+            cursor.execute(sql, params or ())
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+            connection.close()
+
+    def open_power_bi(self):
+        if not os.path.isfile(POWER_BI_FILE):
+            messagebox.showerror(
+                "Power BI Error",
+                f"Power BI file not found:\n{POWER_BI_FILE}"
+            )
+            return
+
+        try:
+            os.startfile(POWER_BI_FILE)
+        except Exception as error:
+            messagebox.showerror(
+                "Power BI Error",
+                str(error)
+            )
+
+    def setup_style(self):
+        style = ttk.Style()
+        style.theme_use("clam")
+
+        style.configure(
+            "Treeview",
+            background="white",
+            foreground=self.colors["text"],
+            rowheight=30,
+            fieldbackground="white",
+            font=("Segoe UI", 10)
+        )
+
+        style.configure(
+            "Treeview.Heading",
+            background="#E2E8F0",
+            foreground=self.colors["text"],
+            font=("Segoe UI", 10, "bold"),
+            padding=8
+        )
+
+        style.map(
+            "Treeview",
+            background=[("selected", "#BFDBFE")],
+            foreground=[("selected", "#172554")]
+        )
+
+        style.configure(
+            "TNotebook",
+            background=self.colors["bg"],
+            borderwidth=0
+        )
+
+        style.configure(
+            "TNotebook.Tab",
+            padding=[18, 10],
+            font=("Segoe UI", 10, "bold")
+        )
+
+    def create_layout(self):
+        header = tk.Frame(
+            self.root,
+            bg=self.colors["sidebar"],
+            height=85
+        )
         header.pack(fill="x")
-        ttk.Label(header, text="LIBRARY MANAGEMENT SYSTEM",
-                  font=("Segoe UI", 20, "bold")).pack(side="left")
-        ttk.Button(header, text="Refresh", command=self.refresh_all).pack(side="right")
+        header.pack_propagate(False)
 
-        self.tabs = ttk.Notebook(self.root)
-        self.tabs.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        tk.Label(
+            header,
+            text="LIBRARY DATA ANALYTICS",
+            bg=self.colors["sidebar"],
+            fg="white",
+            font=("Segoe UI", 21, "bold")
+        ).pack(side="left", padx=30, pady=20)
 
-        self.dashboard_tab = ttk.Frame(self.tabs, padding=12)
-        self.books_tab = ttk.Frame(self.tabs, padding=12)
-        self.members_tab = ttk.Frame(self.tabs, padding=12)
-        self.loans_tab = ttk.Frame(self.tabs, padding=12)
-        self.fines_tab = ttk.Frame(self.tabs, padding=12)
+        tk.Button(
+            header,
+            text="OPEN POWER BI",
+            command=self.open_power_bi,
+            bg="#7C3AED",
+            fg="white",
+            activebackground="#6D28D9",
+            activeforeground="white",
+            relief="flat",
+            font=("Segoe UI", 10, "bold"),
+            padx=18,
+            pady=10,
+            cursor="hand2"
+        ).pack(side="right", padx=10, pady=20)
 
-        self.tabs.add(self.dashboard_tab, text="Dashboard")
-        self.tabs.add(self.books_tab, text="Books")
-        self.tabs.add(self.members_tab, text="Members")
-        self.tabs.add(self.loans_tab, text="Issue / Return")
-        self.tabs.add(self.fines_tab, text="Fines")
+        tk.Button(
+            header,
+            text="REFRESH DATA",
+            command=self.refresh_all,
+            bg=self.colors["primary"],
+            fg="white",
+            activebackground="#1D4ED8",
+            activeforeground="white",
+            relief="flat",
+            font=("Segoe UI", 10, "bold"),
+            padx=18,
+            pady=10,
+            cursor="hand2"
+        ).pack(side="right", padx=10, pady=20)
+
+        self.notebook = ttk.Notebook(self.root)
+        self.notebook.pack(
+            fill="both",
+            expand=True,
+            padx=20,
+            pady=20
+        )
+
+        self.dashboard_tab = tk.Frame(
+            self.notebook, bg=self.colors["bg"]
+        )
+        self.explorer_tab = tk.Frame(
+            self.notebook, bg=self.colors["bg"]
+        )
+        self.creator_tab = tk.Frame(
+            self.notebook, bg=self.colors["bg"]
+        )
+        self.material_tab = tk.Frame(
+            self.notebook, bg=self.colors["bg"]
+        )
+        self.trends_tab = tk.Frame(
+            self.notebook, bg=self.colors["bg"]
+        )
+        self.publisher_tab = tk.Frame(
+            self.notebook, bg=self.colors["bg"]
+        )
+
+        self.notebook.add(self.dashboard_tab, text="Dashboard")
+        self.notebook.add(self.explorer_tab, text="Dataset Explorer")
+        self.notebook.add(self.creator_tab, text="Creators")
+        self.notebook.add(self.material_tab, text="Materials")
+        self.notebook.add(self.trends_tab, text="Checkout Trends")
+        self.notebook.add(self.publisher_tab, text="Publishers")
 
         self.build_dashboard()
-        self.build_books()
-        self.build_members()
-        self.build_loans()
-        self.build_fines()
+        self.build_explorer()
+        self.build_creator()
+        self.build_material()
+        self.build_trends()
+        self.build_publisher()
 
-    def tree(self, parent, columns, headings, height=14):
-        frame = ttk.Frame(parent)
-        frame.pack(fill="both", expand=True, pady=8)
-        tree = ttk.Treeview(frame, columns=columns, show="headings", height=height)
-        ybar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
-        xbar = ttk.Scrollbar(frame, orient="horizontal", command=tree.xview)
-        tree.configure(yscrollcommand=ybar.set, xscrollcommand=xbar.set)
+    def heading(self, parent, title, subtitle):
+        tk.Label(
+            parent,
+            text=title,
+            bg=self.colors["bg"],
+            fg=self.colors["text"],
+            font=("Segoe UI", 20, "bold")
+        ).pack(anchor="w", padx=20, pady=(20, 4))
+
+        tk.Label(
+            parent,
+            text=subtitle,
+            bg=self.colors["bg"],
+            fg=self.colors["muted"],
+            font=("Segoe UI", 10)
+        ).pack(anchor="w", padx=20, pady=(0, 15))
+
+    def create_tree(self, parent, columns, headings):
+        container = tk.Frame(parent, bg="white")
+        container.pack(
+            fill="both",
+            expand=True,
+            padx=20,
+            pady=10
+        )
+
+        tree = ttk.Treeview(
+            container,
+            columns=columns,
+            show="headings"
+        )
+
+        for column, heading in zip(columns, headings):
+            tree.heading(column, text=heading)
+            tree.column(column, width=160, anchor="center")
+
+        scrollbar_y = ttk.Scrollbar(
+            container,
+            orient="vertical",
+            command=tree.yview
+        )
+
+        scrollbar_x = ttk.Scrollbar(
+            container,
+            orient="horizontal",
+            command=tree.xview
+        )
+
+        tree.configure(
+            yscrollcommand=scrollbar_y.set,
+            xscrollcommand=scrollbar_x.set
+        )
+
         tree.grid(row=0, column=0, sticky="nsew")
-        ybar.grid(row=0, column=1, sticky="ns")
-        xbar.grid(row=1, column=0, sticky="ew")
-        frame.rowconfigure(0, weight=1)
-        frame.columnconfigure(0, weight=1)
-        for col, heading in zip(columns, headings):
-            tree.heading(col, text=heading)
-            tree.column(col, width=130, anchor="center")
+        scrollbar_y.grid(row=0, column=1, sticky="ns")
+        scrollbar_x.grid(row=1, column=0, sticky="ew")
+
+        container.grid_rowconfigure(0, weight=1)
+        container.grid_columnconfigure(0, weight=1)
+
         return tree
-
-    def run_query(self, query, params=(), fetch=False):
-        cur = self.cursor()
-        try:
-            cur.execute(query, params)
-            result = cur.fetchall() if fetch else cur.rowcount
-            if not fetch:
-                self.conn.commit()
-            return result
-        finally:
-            cur.close()
-
-    def build_dashboard(self):
-        ttk.Label(self.dashboard_tab, text="Library overview",
-                  font=("Segoe UI", 16, "bold")).pack(anchor="w")
-        self.stats_frame = ttk.Frame(self.dashboard_tab)
-        self.stats_frame.pack(fill="x", pady=12)
-        self.stat_labels = {}
-        for key, title in [("books", "Book titles"), ("copies", "Total copies"),
-                           ("available", "Available copies"), ("members", "Members"),
-                           ("active", "Active loans"), ("unpaid", "Unpaid fines")]:
-            card = ttk.LabelFrame(self.stats_frame, text=title, padding=16)
-            card.pack(side="left", fill="both", expand=True, padx=5)
-            label = ttk.Label(card, text="—", font=("Segoe UI", 20, "bold"))
-            label.pack()
-            self.stat_labels[key] = label
-        ttk.Label(self.dashboard_tab, text="Currently issued books",
-                  font=("Segoe UI", 12, "bold")).pack(anchor="w", pady=(18, 0))
-        self.active_tree = self.tree(
-            self.dashboard_tab,
-            ("loan", "book", "member", "issue", "due"),
-            ("Loan ID", "Book", "Member", "Issue date", "Due date"), 12
-        )
-
-    def build_books(self):
-        bar = ttk.Frame(self.books_tab)
-        bar.pack(fill="x")
-        ttk.Label(bar, text="Search book title:").pack(side="left")
-        self.book_search = tk.StringVar()
-        entry = ttk.Entry(bar, textvariable=self.book_search, width=32)
-        entry.pack(side="left", padx=8)
-        entry.bind("<KeyRelease>", lambda _e: self.load_books())
-        ttk.Button(bar, text="Search", command=self.load_books).pack(side="left")
-        ttk.Button(bar, text="Show all", command=lambda: (self.book_search.set(""), self.load_books())).pack(side="left", padx=6)
-
-        form = ttk.LabelFrame(self.books_tab, text="Add a book", padding=10)
-        form.pack(fill="x", pady=10)
-        self.book_title = tk.StringVar()
-        self.book_isbn = tk.StringVar()
-        self.book_author = tk.StringVar()
-        self.book_category = tk.StringVar()
-        self.book_year = tk.StringVar()
-        fields = [("Title", self.book_title), ("ISBN (13 digits)", self.book_isbn),
-                  ("Author name", self.book_author), ("Category", self.book_category),
-                  ("Publish year", self.book_year)]
-        for i, (label, var) in enumerate(fields):
-            ttk.Label(form, text=label).grid(row=0, column=i, padx=4, sticky="w")
-            ttk.Entry(form, textvariable=var, width=19).grid(row=1, column=i, padx=4, pady=4)
-        ttk.Button(form, text="Add book", command=self.add_book).grid(row=1, column=5, padx=8)
-        self.books_tree = self.tree(
-            self.books_tab, ("id", "title", "author", "category", "year", "total", "available"),
-            ("Book ID", "Title", "Author", "Category", "Year", "Copies", "Available")
-        )
-
-    def build_members(self):
-        form = ttk.LabelFrame(self.members_tab, text="Add a member", padding=10)
-        form.pack(fill="x")
-        self.member_name = tk.StringVar()
-        self.member_email = tk.StringVar()
-        self.member_phone = tk.StringVar()
-        for i, (label, var) in enumerate([
-            ("Full name", self.member_name), ("Email", self.member_email), ("Phone (10 digits)", self.member_phone)
-        ]):
-            ttk.Label(form, text=label).grid(row=0, column=i, padx=5, sticky="w")
-            ttk.Entry(form, textvariable=var, width=28).grid(row=1, column=i, padx=5, pady=5)
-        ttk.Button(form, text="Add member", command=self.add_member).grid(row=1, column=3, padx=8)
-        self.members_tree = self.tree(
-            self.members_tab, ("id", "name", "email", "phone", "joined", "status"),
-            ("Member ID", "Name", "Email", "Phone", "Join date", "Status")
-        )
-
-    def build_loans(self):
-        issue = ttk.LabelFrame(self.loans_tab, text="Issue a book copy", padding=10)
-        issue.pack(fill="x")
-        self.issue_copy = tk.StringVar()
-        self.issue_member = tk.StringVar()
-        self.issue_due = tk.StringVar(value=date.today().isoformat())
-        for i, (label, var) in enumerate([
-            ("Copy ID", self.issue_copy), ("Member ID", self.issue_member), ("Due date (YYYY-MM-DD)", self.issue_due)
-        ]):
-            ttk.Label(issue, text=label).grid(row=0, column=i, padx=5, sticky="w")
-            ttk.Entry(issue, textvariable=var, width=24).grid(row=1, column=i, padx=5, pady=5)
-        ttk.Button(issue, text="Issue book", command=self.issue_book).grid(row=1, column=3, padx=8)
-
-        ret = ttk.LabelFrame(self.loans_tab, text="Return a book", padding=10)
-        ret.pack(fill="x", pady=10)
-        self.return_loan = tk.StringVar()
-        ttk.Label(ret, text="Loan ID").pack(side="left")
-        ttk.Entry(ret, textvariable=self.return_loan, width=15).pack(side="left", padx=8)
-        ttk.Button(ret, text="Record return", command=self.return_book).pack(side="left")
-        ttk.Label(ret, text=f"Late fine: ₹{FINE_PER_DAY:.2f} per day",
-                  foreground="#555").pack(side="left", padx=18)
-
-        self.loans_tree = self.tree(
-            self.loans_tab, ("loan", "copy", "book", "member", "issue", "due", "state"),
-            ("Loan ID", "Copy ID", "Book", "Member", "Issue date", "Due date", "Status")
-        )
-
-    def build_fines(self):
-        bar = ttk.Frame(self.fines_tab)
-        bar.pack(fill="x")
-        ttk.Button(bar, text="Mark selected fine as paid", command=self.pay_fine).pack(side="left")
-        ttk.Label(bar, text="Select a fine row first.").pack(side="left", padx=10)
-        self.fines_tree = self.tree(
-            self.fines_tab, ("fine", "loan", "member", "book", "amount", "paid"),
-            ("Fine ID", "Loan ID", "Member", "Book", "Amount (₹)", "Paid?")
-        )
-
-    def add_book(self):
-        title, isbn = self.book_title.get().strip(), self.book_isbn.get().strip()
-        author, category, year = self.book_author.get().strip(), self.book_category.get().strip(), self.book_year.get().strip()
-        if not title or not author or not category:
-            messagebox.showwarning("Missing details", "Title, author and category are required.")
-            return
-        if isbn and (len(isbn) != 13 or not isbn.isdigit()):
-            messagebox.showwarning("Invalid ISBN", "ISBN must be exactly 13 digits, or left blank.")
-            return
-        try:
-            if year and not year.isdigit():
-                raise ValueError("Publish year must be a number.")
-            cur = self.cursor()
-            cur.execute("SELECT author_id FROM Authors WHERE name=%s", (author,))
-            row = cur.fetchone()
-            if row:
-                author_id = row[0]
-            else:
-                cur.execute("INSERT INTO Authors(name) VALUES(%s)", (author,))
-                author_id = cur.lastrowid
-            cur.execute(
-                "INSERT INTO Books(title,isbn,author_id,category,publish_year) VALUES(%s,%s,%s,%s,%s)",
-                (title, isbn or None, author_id, category, int(year) if year else None)
-            )
-            self.conn.commit()
-            cur.close()
-            for var in (self.book_title, self.book_isbn, self.book_author, self.book_category, self.book_year):
-                var.set("")
-            self.refresh_all()
-            messagebox.showinfo("Success", "Book added successfully.")
-        except (Error, ValueError) as exc:
-            if self.conn:
-                self.conn.rollback()
-            messagebox.showerror("Could not add book", str(exc))
-
-    def add_member(self):
-        name, email, phone = self.member_name.get().strip(), self.member_email.get().strip(), self.member_phone.get().strip()
-        if not name or not email:
-            messagebox.showwarning("Missing details", "Name and email are required.")
-            return
-        if phone and (len(phone) != 10 or not phone.isdigit()):
-            messagebox.showwarning("Invalid phone", "Phone must contain exactly 10 digits.")
-            return
-        try:
-            self.run_query(
-                "INSERT INTO Members(name,email,phone) VALUES(%s,%s,%s)",
-                (name, email, phone or None)
-            )
-            self.member_name.set(""); self.member_email.set(""); self.member_phone.set("")
-            self.refresh_all()
-            messagebox.showinfo("Success", "Member added successfully.")
-        except Error as exc:
-            messagebox.showerror("Could not add member", str(exc))
-
-    def issue_book(self):
-        try:
-            copy_id = int(self.issue_copy.get())
-            member_id = int(self.issue_member.get())
-            due = date.fromisoformat(self.issue_due.get().strip())
-            today = date.today()
-            if due < today:
-                raise ValueError("Due date cannot be earlier than today.")
-            cur = self.cursor()
-            cur.execute("SELECT status FROM Book_Copies WHERE copy_id=%s FOR UPDATE", (copy_id,))
-            copy = cur.fetchone()
-            if not copy or copy[0] != "Available":
-                raise ValueError("That copy does not exist or is not available.")
-            cur.execute("SELECT status FROM Members WHERE member_id=%s", (member_id,))
-            member = cur.fetchone()
-            if not member or member[0] != "Active":
-                raise ValueError("Member does not exist or is not Active.")
-            cur.execute(
-                "INSERT INTO Loans(copy_id,member_id,issue_date,due_date) VALUES(%s,%s,%s,%s)",
-                (copy_id, member_id, today, due)
-            )
-            cur.execute("UPDATE Book_Copies SET status='Issued' WHERE copy_id=%s", (copy_id,))
-            self.conn.commit()
-            cur.close()
-            self.issue_copy.set(""); self.issue_member.set("")
-            self.refresh_all()
-            messagebox.showinfo("Success", "Book issued successfully.")
-        except (Error, ValueError) as exc:
-            if self.conn:
-                self.conn.rollback()
-            messagebox.showerror("Could not issue book", str(exc))
-
-    def return_book(self):
-        try:
-            loan_id = int(self.return_loan.get())
-            cur = self.cursor()
-            cur.execute("""
-                SELECT l.copy_id, l.due_date, r.return_id
-                FROM Loans l LEFT JOIN Returns r ON r.loan_id=l.loan_id
-                WHERE l.loan_id=%s FOR UPDATE
-            """, (loan_id,))
-            row = cur.fetchone()
-            if not row:
-                raise ValueError("Loan ID not found.")
-            copy_id, due_date, return_id = row
-            if return_id:
-                raise ValueError("This loan has already been returned.")
-            today = date.today()
-            cur.execute("INSERT INTO Returns(loan_id,return_date) VALUES(%s,%s)", (loan_id, today))
-            cur.execute("UPDATE Book_Copies SET status='Available' WHERE copy_id=%s", (copy_id,))
-            late_days = max(0, (today - due_date).days)
-            if late_days:
-                amount = late_days * FINE_PER_DAY
-                cur.execute(
-                    "INSERT INTO Fines(loan_id,amount,paid) VALUES(%s,%s,'N')",
-                    (loan_id, amount)
-                )
-            self.conn.commit()
-            cur.close()
-            self.return_loan.set("")
-            self.refresh_all()
-            msg = "Return recorded."
-            if late_days:
-                msg += f"\nLate by {late_days} day(s). Fine: ₹{amount:.2f}"
-            else:
-                msg += "\nNo fine is due."
-            messagebox.showinfo("Return successful", msg)
-        except (Error, ValueError) as exc:
-            if self.conn:
-                self.conn.rollback()
-            messagebox.showerror("Could not record return", str(exc))
-
-    def pay_fine(self):
-        selected = self.fines_tree.selection()
-        if not selected:
-            messagebox.showwarning("Select a fine", "Select a fine row first.")
-            return
-        fine_id = self.fines_tree.item(selected[0], "values")[0]
-        try:
-            self.run_query("UPDATE Fines SET paid='Y' WHERE fine_id=%s", (fine_id,))
-            self.refresh_all()
-            messagebox.showinfo("Success", f"Fine #{fine_id} marked as paid.")
-        except Error as exc:
-            messagebox.showerror("Error", str(exc))
 
     def fill_tree(self, tree, rows):
         tree.delete(*tree.get_children())
-        for row in rows:
-            tree.insert("", "end", values=row)
 
-    def load_books(self):
-        term = f"%{self.book_search.get().strip()}%"
-        rows = self.run_query("""
-            SELECT b.book_id,b.title,a.name,b.category,b.publish_year,
-                   COUNT(c.copy_id),COALESCE(SUM(c.status='Available'),0)
-            FROM Books b JOIN Authors a ON a.author_id=b.author_id
-            LEFT JOIN Book_Copies c ON c.book_id=b.book_id
-            WHERE b.title LIKE %s
-            GROUP BY b.book_id,b.title,a.name,b.category,b.publish_year
-            ORDER BY b.title
-        """, (term,), True)
-        self.fill_tree(self.books_tree, rows)
+        for row in rows:
+            values = [
+                "" if value is None else str(value)
+                for value in row
+            ]
+            tree.insert("", "end", values=values)
+
+    def metric_card(self, parent, title, value, color):
+        card = tk.Frame(
+            parent,
+            bg=self.colors["card"],
+            highlightbackground="#E2E8F0",
+            highlightthickness=1
+        )
+
+        tk.Label(
+            card,
+            text=title,
+            bg="white",
+            fg=self.colors["muted"],
+            font=("Segoe UI", 10, "bold")
+        ).pack(anchor="w", padx=18, pady=(16, 5))
+
+        label = tk.Label(
+            card,
+            text=value,
+            bg="white",
+            fg=color,
+            font=("Segoe UI", 23, "bold")
+        )
+
+        label.pack(anchor="w", padx=18, pady=(0, 16))
+
+        return card, label
+
+    def build_dashboard(self):
+        self.heading(
+            self.dashboard_tab,
+            "Dashboard Overview",
+            "Summary of the imported public library checkout dataset"
+        )
+
+        cards = tk.Frame(
+            self.dashboard_tab,
+            bg=self.colors["bg"]
+        )
+        cards.pack(fill="x", padx=20)
+
+        definitions = [
+            ("Dataset Records", "0", self.colors["primary"]),
+            ("Total Checkouts", "0", self.colors["green"]),
+            ("Unique Titles", "0", self.colors["orange"]),
+            ("Unique Creators", "0", "#7C3AED")
+        ]
+
+        self.dashboard_metrics = {}
+
+        for index, (title, value, color) in enumerate(definitions):
+            card, label = self.metric_card(
+                cards, title, value, color
+            )
+
+            card.grid(
+                row=0,
+                column=index,
+                sticky="nsew",
+                padx=7,
+                pady=10
+            )
+
+            cards.grid_columnconfigure(index, weight=1)
+            self.dashboard_metrics[title] = label
+
+        tk.Label(
+            self.dashboard_tab,
+            text="Top 10 Most Checked-Out Titles",
+            bg=self.colors["bg"],
+            fg=self.colors["text"],
+            font=("Segoe UI", 15, "bold")
+        ).pack(anchor="w", padx=25, pady=(25, 5))
+
+        self.dashboard_tree = self.create_tree(
+            self.dashboard_tab,
+            ("title", "creator", "material", "checkouts"),
+            ("Title", "Creator", "Material Type", "Checkouts")
+        )
+
+        self.dashboard_status = tk.Label(
+            self.dashboard_tab,
+            text="",
+            bg=self.colors["bg"],
+            fg=self.colors["muted"],
+            font=("Segoe UI", 9)
+        )
+
+        self.dashboard_status.pack(
+            anchor="w",
+            padx=25,
+            pady=8
+        )
+
+    def build_explorer(self):
+        self.heading(
+            self.explorer_tab,
+            "Dataset Explorer",
+            "Search and explore imported checkout records"
+        )
+
+        search_frame = tk.Frame(
+            self.explorer_tab,
+            bg=self.colors["bg"]
+        )
+        search_frame.pack(
+            fill="x",
+            padx=20,
+            pady=10
+        )
+
+        self.search_entry = tk.Entry(
+            search_frame,
+            font=("Segoe UI", 11),
+            relief="solid",
+            bd=1
+        )
+
+        self.search_entry.pack(
+            side="left",
+            fill="x",
+            expand=True,
+            ipady=9
+        )
+
+        self.search_entry.bind(
+            "<Return>",
+            lambda event: self.search_dataset()
+        )
+
+        tk.Button(
+            search_frame,
+            text="SEARCH",
+            command=self.search_dataset,
+            bg=self.colors["primary"],
+            fg="white",
+            relief="flat",
+            padx=20,
+            pady=10
+        ).pack(side="left", padx=10)
+
+        tk.Button(
+            search_frame,
+            text="CLEAR",
+            command=self.clear_search,
+            bg="#64748B",
+            fg="white",
+            relief="flat",
+            padx=20,
+            pady=10
+        ).pack(side="left")
+
+        self.explorer_tree = self.create_tree(
+            self.explorer_tab,
+            (
+                "title", "creator", "material",
+                "year", "month", "checkouts", "publisher"
+            ),
+            (
+                "Title", "Creator", "Material",
+                "Year", "Month", "Checkouts", "Publisher"
+            )
+        )
+
+    def build_creator(self):
+        self.heading(
+            self.creator_tab,
+            "Creator Analytics",
+            "Creators ranked by recorded checkout activity"
+        )
+
+        self.creator_tree = self.create_tree(
+            self.creator_tab,
+            ("creator", "titles", "checkouts"),
+            ("Creator", "Unique Titles", "Total Checkouts")
+        )
+
+    def build_material(self):
+        self.heading(
+            self.material_tab,
+            "Material Analytics",
+            "Distribution of checkout activity by material type"
+        )
+
+        self.material_tree = self.create_tree(
+            self.material_tab,
+            ("material", "records", "checkouts"),
+            ("Material Type", "Dataset Records", "Total Checkouts")
+        )
+
+    def build_trends(self):
+        self.heading(
+            self.trends_tab,
+            "Checkout Trends",
+            "Historical checkout activity by year and month"
+        )
+
+        tk.Label(
+            self.trends_tab,
+            text="Year-wise Checkout Activity",
+            bg=self.colors["bg"],
+            fg=self.colors["text"],
+            font=("Segoe UI", 14, "bold")
+        ).pack(anchor="w", padx=25, pady=(5, 0))
+
+        self.year_tree = self.create_tree(
+            self.trends_tab,
+            ("year", "records", "checkouts"),
+            ("Year", "Records", "Total Checkouts")
+        )
+
+        tk.Label(
+            self.trends_tab,
+            text="Month-wise Checkout Activity",
+            bg=self.colors["bg"],
+            fg=self.colors["text"],
+            font=("Segoe UI", 14, "bold")
+        ).pack(anchor="w", padx=25, pady=(10, 0))
+
+        self.month_tree = self.create_tree(
+            self.trends_tab,
+            ("month", "records", "checkouts"),
+            ("Month", "Records", "Total Checkouts")
+        )
+
+    def build_publisher(self):
+        self.heading(
+            self.publisher_tab,
+            "Publisher Analytics",
+            "Publishers ranked by checkout activity"
+        )
+
+        self.publisher_tree = self.create_tree(
+            self.publisher_tab,
+            ("publisher", "titles", "checkouts"),
+            ("Publisher", "Unique Titles", "Total Checkouts")
+        )
 
     def refresh_all(self):
-        if not self.conn:
-            return
         try:
-            stats = {
-                "books": "SELECT COUNT(*) FROM Books",
-                "copies": "SELECT COUNT(*) FROM Book_Copies",
-                "available": "SELECT COUNT(*) FROM Book_Copies WHERE status='Available'",
-                "members": "SELECT COUNT(*) FROM Members",
-                "active": """SELECT COUNT(*) FROM Loans l LEFT JOIN Returns r ON r.loan_id=l.loan_id
-                             WHERE r.return_id IS NULL""",
-                "unpaid": "SELECT COUNT(*) FROM Fines WHERE paid='N'",
-            }
-            for key, query in stats.items():
-                self.stat_labels[key].config(text=str(self.run_query(query, fetch=True)[0][0]))
-            self.load_books()
-            self.fill_tree(self.members_tree, self.run_query(
-                "SELECT member_id,name,email,phone,join_date,status FROM Members ORDER BY member_id", fetch=True))
-            active = self.run_query("""
-                SELECT l.loan_id,b.title,m.name,l.issue_date,l.due_date
-                FROM Loans l JOIN Book_Copies c ON c.copy_id=l.copy_id
-                JOIN Books b ON b.book_id=c.book_id JOIN Members m ON m.member_id=l.member_id
-                LEFT JOIN Returns r ON r.loan_id=l.loan_id
-                WHERE r.return_id IS NULL ORDER BY l.due_date
-            """, fetch=True)
-            self.fill_tree(self.active_tree, active)
-            loans = self.run_query("""
-                SELECT l.loan_id,l.copy_id,b.title,m.name,l.issue_date,l.due_date,
-                       CASE WHEN r.return_id IS NULL THEN 'Issued' ELSE 'Returned' END
-                FROM Loans l JOIN Book_Copies c ON c.copy_id=l.copy_id
-                JOIN Books b ON b.book_id=c.book_id JOIN Members m ON m.member_id=l.member_id
-                LEFT JOIN Returns r ON r.loan_id=l.loan_id ORDER BY l.loan_id DESC
-            """, fetch=True)
-            self.fill_tree(self.loans_tree, loans)
-            fines = self.run_query("""
-                SELECT f.fine_id,f.loan_id,m.name,b.title,f.amount,f.paid
-                FROM Fines f JOIN Loans l ON l.loan_id=f.loan_id
-                JOIN Members m ON m.member_id=l.member_id
-                JOIN Book_Copies c ON c.copy_id=l.copy_id
-                JOIN Books b ON b.book_id=c.book_id ORDER BY f.fine_id DESC
-            """, fetch=True)
-            self.fill_tree(self.fines_tree, fines)
-        except Error as exc:
-            messagebox.showerror("Refresh failed", str(exc))
+            self.load_dashboard()
+            self.load_explorer()
+            self.load_creators()
+            self.load_materials()
+            self.load_trends()
+            self.load_publishers()
 
-    def close(self):
-        if self.conn and self.conn.is_connected():
-            self.conn.close()
-        self.root.destroy()
+            self.dashboard_status.config(
+                text="Data successfully loaded from MySQL."
+            )
+
+        except Error as error:
+            messagebox.showerror(
+                "Database Error",
+                str(error)
+            )
+
+        except Exception as error:
+            messagebox.showerror(
+                "Application Error",
+                str(error)
+            )
+
+    def load_dashboard(self):
+        rows = self.query("""
+            SELECT
+                COUNT(*),
+                COALESCE(SUM(checkouts), 0),
+                COUNT(DISTINCT title),
+                COUNT(DISTINCT NULLIF(TRIM(creator), ''))
+            FROM library_checkouts
+        """)
+
+        values = rows[0]
+
+        titles = [
+            "Dataset Records",
+            "Total Checkouts",
+            "Unique Titles",
+            "Unique Creators"
+        ]
+
+        for title, value in zip(titles, values):
+            self.dashboard_metrics[title].config(
+                text=f"{int(value):,}"
+            )
+
+        top_titles = self.query("""
+            SELECT
+                title,
+                COALESCE(creator, ''),
+                COALESCE(materialtype, ''),
+                SUM(checkouts)
+            FROM library_checkouts
+            GROUP BY title, creator, materialtype
+            ORDER BY SUM(checkouts) DESC
+            LIMIT 10
+        """)
+
+        self.fill_tree(self.dashboard_tree, top_titles)
+
+    def load_explorer(self):
+        rows = self.query("""
+            SELECT
+                title,
+                creator,
+                materialtype,
+                checkoutyear,
+                checkoutmonth,
+                checkouts,
+                publisher
+            FROM library_checkouts
+            ORDER BY checkoutyear DESC, checkoutmonth DESC
+            LIMIT 500
+        """)
+
+        self.fill_tree(self.explorer_tree, rows)
+
+    def search_dataset(self):
+        keyword = self.search_entry.get().strip()
+
+        if not keyword:
+            self.load_explorer()
+            return
+
+        try:
+            pattern = f"%{keyword}%"
+
+            rows = self.query("""
+                SELECT
+                    title,
+                    creator,
+                    materialtype,
+                    checkoutyear,
+                    checkoutmonth,
+                    checkouts,
+                    publisher
+                FROM library_checkouts
+                WHERE title LIKE %s
+                   OR creator LIKE %s
+                   OR publisher LIKE %s
+                   OR materialtype LIKE %s
+                   OR isbn LIKE %s
+                ORDER BY checkouts DESC
+                LIMIT 500
+            """, (pattern, pattern, pattern, pattern, pattern))
+
+            self.fill_tree(self.explorer_tree, rows)
+
+        except Error as error:
+            messagebox.showerror(
+                "Search Error",
+                str(error)
+            )
+
+    def clear_search(self):
+        self.search_entry.delete(0, tk.END)
+        self.load_explorer()
+
+    def load_creators(self):
+        rows = self.query("""
+            SELECT
+                creator,
+                COUNT(DISTINCT title),
+                SUM(checkouts)
+            FROM library_checkouts
+            WHERE creator IS NOT NULL
+              AND TRIM(creator) <> ''
+            GROUP BY creator
+            ORDER BY SUM(checkouts) DESC
+            LIMIT 100
+        """)
+
+        self.fill_tree(self.creator_tree, rows)
+
+    def load_materials(self):
+        rows = self.query("""
+            SELECT
+                materialtype,
+                COUNT(*),
+                SUM(checkouts)
+            FROM library_checkouts
+            WHERE materialtype IS NOT NULL
+              AND TRIM(materialtype) <> ''
+            GROUP BY materialtype
+            ORDER BY SUM(checkouts) DESC
+        """)
+
+        self.fill_tree(self.material_tree, rows)
+
+    def load_trends(self):
+        years = self.query("""
+            SELECT
+                checkoutyear,
+                COUNT(*),
+                SUM(checkouts)
+            FROM library_checkouts
+            WHERE checkoutyear IS NOT NULL
+            GROUP BY checkoutyear
+            ORDER BY checkoutyear
+        """)
+
+        months = self.query("""
+            SELECT
+                checkoutmonth,
+                COUNT(*),
+                SUM(checkouts)
+            FROM library_checkouts
+            WHERE checkoutmonth IS NOT NULL
+            GROUP BY checkoutmonth
+            ORDER BY checkoutmonth
+        """)
+
+        self.fill_tree(self.year_tree, years)
+        self.fill_tree(self.month_tree, months)
+
+    def load_publishers(self):
+        rows = self.query("""
+            SELECT
+                publisher,
+                COUNT(DISTINCT title),
+                SUM(checkouts)
+            FROM library_checkouts
+            WHERE publisher IS NOT NULL
+              AND TRIM(publisher) <> ''
+            GROUP BY publisher
+            ORDER BY SUM(checkouts) DESC
+            LIMIT 100
+        """)
+
+        self.fill_tree(self.publisher_tree, rows)
 
 
 if __name__ == "__main__":
     root = tk.Tk()
-    app = LibraryApp(root)
+    app = LibraryAnalyticsApp(root)
     root.mainloop()
